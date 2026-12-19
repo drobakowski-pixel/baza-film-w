@@ -1,0 +1,464 @@
+#include <stdio.h>    // Do³¹czenie standardowej biblioteki wejœcia/wyjœcia (obs³uga printf, scanf, fopen)
+#include <string.h>   // Do³¹czenie biblioteki do obs³ugi ci¹gów znaków (obs³uga strcmp, strstr, strcspn, strcpy, strlen)
+#include <stdlib.h>   // Do³¹czenie biblioteki standardowej
+
+#ifdef _WIN32         // Warunek preprocesora: jeœli kompilujemy pod systemem Windows...
+#include <windows.h>  // ...do³¹cz bibliotekê Windows (do ustawienia kodowania UTF-8 w konsoli)
+#endif                // Koniec warunku dla systemu Windows
+
+#define MAX_FILMOW 100               // Maksymalna liczba filmów przechowywanych w tablicy
+#define DL_TEKSTU 50                 // Rozmiar bufora tekstowego (wiêkszy ni¿ limit 35 znaków dla tytu³u)
+#define MAX_DL_TYTULU 35             // Maksymalna dozwolona d³ugoœæ tytu³u filmu
+#define LICZBA_GATUNKOW 20           // Liczba gatunków dostêpnych w podmenu
+#define NAZWA_PLIKU "baza_filmow.txt" // Nazwa pliku tekstowego przechowuj¹cego bazê danych
+
+// Definicja struktury opisuj¹cej pojedynczy film
+typedef struct {
+    char tytul[DL_TEKSTU];    // Tytu³ filmu (maks. 35 znaków + znak koñca napisu '\0')
+    char nosnik[DL_TEKSTU];   // Noœnik: Blu-ray, DVD lub stream
+    char gatunek[DL_TEKSTU];  // Gatunek wybrany z listy 20 pozycji
+    int rok;                  // Rok wydania (1950-2026)
+    int ocena;                // Ocena w skali 1-10
+} Film;                       // Alias struktury pozwalaj¹cy pisaæ "Film" zamiast "struct Film"
+
+// Wspólna tablica dostêpnych gatunków u¿ywana przy dodawaniu i filtrowaniu
+static const char *GATUNKI[LICZBA_GATUNKOW] = {
+    "Dramat", "Komedia", "Thriller", "Horror", "Science Fiction (Sci-Fi)",
+    "Fantasy", "Romans", "Akcji", "Przygodowy", "Krymina³",
+    "Western", "Muzyczny", "Biograficzny", "Dokumentalny", "Animowany",
+    "Familijny", "Sportowy", "Wojenny", "Psychologiczny", "Eksperymentalny"
+};
+
+// Prototypy funkcji u¿ywanych w programie
+void wczytajZPliku(Film filmy[], int *liczbaFilmow);     // Wczytuje bazê filmów z pliku tekstowego
+void zapiszDoPliku(Film filmy[], int liczbaFilmow);      // Zapisuje bazê filmów do pliku tekstowego
+void dodajFilm(Film filmy[], int *liczbaFilmow);         // Dodaje nowy film z walidacj¹ danych
+void wyswietlFilmy(Film filmy[], int liczbaFilmow);      // Wyœwietla wszystkie filmy w tabeli
+void usunFilm(Film filmy[], int *liczbaFilmow);          // Usuwa wskazany film i przesuwa tablicê
+void wyszukajPoTytule(Film filmy[], int liczbaFilmow);   // Wyszukuje filmy po tytule lub jego fragmencie
+void filtrujPoNosniku(Film filmy[], int liczbaFilmow);   // Filtruje filmy wed³ug wybranego noœnika
+void filtrujPoGatunku(Film filmy[], int liczbaFilmow);   // Filtruje filmy wed³ug wybranego gatunku
+void czyscStrumien();                                    // Czyœci bufor wejœcia klawiatury
+
+int main() {
+    // Ustawienie kodowania UTF-8 w konsoli systemu Windows dla poprawnych polskich znaków
+    #ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8); // Wyjœcie konsoli w UTF-8
+    SetConsoleInputCP(CP_UTF8);  // Wejœcie konsoli w UTF-8
+    #endif
+
+    Film filmy[MAX_FILMOW]; // Tablica przechowuj¹ca filmy w pamiêci programu
+    int liczbaFilmow = 0;   // Aktualna liczba zapisanych filmów
+    int wybor;              // Wybrana opcja menu g³ównego
+
+    // Wczytanie danych z pliku przy starcie programu
+    wczytajZPliku(filmy, &liczbaFilmow);
+
+    // Pêtla g³ówna menu dzia³aj¹ca a¿ do wybrania opcji 0
+    do {
+        printf("\n=== KATALOG FILMÓW ===\n");
+        printf("1. Wyœwietl wszystkie filmy\n");
+        printf("2. Dodaj nowy film\n");
+        printf("3. Usuñ film\n");
+        printf("4. Wyszukaj film po tytule\n");
+        printf("5. Filtruj po noœniku\n");
+        printf("6. Filtruj po gatunku\n");
+        printf("0. Wyjœcie\n");
+        printf("Wybierz opcjê: ");
+
+        // Sprawdzenie, czy wpisano liczbê ca³kowit¹
+        if (scanf("%d", &wybor) != 1) {
+            printf("B³¹d odczytu! Spróbuj ponownie.\n");
+            czyscStrumien(); // Usuniêcie b³êdnych znaków z bufora
+            continue;        // Powrót do pocz¹tku pêtli menu
+        }
+        czyscStrumien(); // Usuniêcie znaku nowej linii '\n' po scanf
+
+        // Obs³uga wybranej opcji z menu
+        switch (wybor) {
+            case 1:
+                wyswietlFilmy(filmy, liczbaFilmow); // Wyœwietlenie ca³ej bazy
+                break;
+            case 2:
+                dodajFilm(filmy, &liczbaFilmow);    // Dodanie nowego filmu
+                zapiszDoPliku(filmy, liczbaFilmow); // Natychmiastowy zapis zmian do pliku
+                break;
+            case 3:
+                usunFilm(filmy, &liczbaFilmow);     // Usuniêcie wybranego filmu
+                zapiszDoPliku(filmy, liczbaFilmow); // Natychmiastowy zapis zmian do pliku
+                break;
+            case 4:
+                wyszukajPoTytule(filmy, liczbaFilmow); // Wyszukiwanie po tytule
+                break;
+            case 5:
+                filtrujPoNosniku(filmy, liczbaFilmow); // Filtrowanie po noœniku
+                break;
+            case 6:
+                filtrujPoGatunku(filmy, liczbaFilmow); // Filtrowanie po gatunku
+                break;
+            case 0:
+                printf("Zapisywanie danych i zamykanie programu...\n");
+                zapiszDoPliku(filmy, liczbaFilmow); // Zapis przed zakoñczeniem programu
+                break;
+            default:
+                printf("Nieznana opcja! Wybierz liczbê z menu.\n");
+                break;
+        }
+    } while (wybor != 0);
+
+    return 0; // Poprawne zakoñczenie programu
+}
+
+// Czyœci znaki pozosta³e w buforze wejœciowym a¿ do '\n' lub EOF
+void czyscStrumien() {
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF);
+}
+
+// Wyœwietla wszystkie filmy w sformatowanej tabeli
+void wyswietlFilmy(Film filmy[], int liczbaFilmow) {
+    if (liczbaFilmow == 0) {
+        printf("\nBaza filmów jest pusta.\n");
+        return;
+    }
+
+    printf("\n--- LISTA FILMÓW (%d) ---\n", liczbaFilmow);
+    printf("%-3s | %-35s | %-10s | %-24s | %-4s | %-6s\n",
+           "ID", "Tytu³", "Noœnik", "Gatunek", "Rok", "Ocena");
+    printf("-----------------------------------------------------------------------------------------------\n");
+
+    for (int i = 0; i < liczbaFilmow; i++) {
+        printf("%-3d | %-35s | %-10s | %-24s | %-4d | %2d/10\n",
+               i + 1, filmy[i].tytul, filmy[i].nosnik, filmy[i].gatunek, filmy[i].rok, filmy[i].ocena);
+    }
+}
+
+// Dodaje nowy film do bazy z walidacj¹ tytu³u, noœnika, gatunku, roku i oceny
+void dodajFilm(Film filmy[], int *liczbaFilmow) {
+    // Sprawdzenie, czy osi¹gniêto limit pojemnoœci tablicy
+    if (*liczbaFilmow >= MAX_FILMOW) {
+        printf("\nBaza jest pe³na! Nie mo¿na dodaæ kolejnego filmu.\n");
+        return;
+    }
+
+    Film nowy;               // Tymczasowa struktura na dane nowego filmu
+    char buforTytulu[DL_TEKSTU]; // Bufor pozwalaj¹cy wykryæ przekroczenie 35 znaków
+
+    printf("\n--- DODAWANIE FILMU ---\n");
+
+    // 1. Wprowadzenie i walidacja tytu³u (maksymalnie 35 znaków)
+    do {
+        printf("Podaj tytu³ (maks. %d znaków): ", MAX_DL_TYTULU);
+        fgets(buforTytulu, DL_TEKSTU, stdin);         // Wczytanie tekstu wraz ze spacjami
+        buforTytulu[strcspn(buforTytulu, "\n")] = 0;  // Usuniêcie znaku nowej linii '\n'
+
+        if (strlen(buforTytulu) == 0) {
+            printf("Tytu³ nie mo¿e byæ pusty! Spróbuj ponownie.\n");
+        } else if (strlen(buforTytulu) > MAX_DL_TYTULU) {
+            printf("Tytu³ jest za d³ugi (%zu znaków)! Maksymalnie %d znaków.\n",
+                   strlen(buforTytulu), MAX_DL_TYTULU);
+        } else {
+            break; // Tytu³ spe³nia wymagania
+        }
+    } while (1);
+
+    strcpy(nowy.tytul, buforTytulu); // Skopiowanie poprawnego tytu³u do struktury
+
+    // 2. Wybór noœnika z podmenu (Blu-ray, DVD, stream)
+    int wyborNosnika = 0;
+    do {
+        printf("\nWybierz noœnik filmu:\n");
+        printf("1. Blu-ray\n");
+        printf("2. DVD\n");
+        printf("3. stream\n");
+        printf("Twój wybór: ");
+
+        if (scanf("%d", &wyborNosnika) != 1) {
+            printf("B³¹d odczytu! Wpisz numer opcji (1-3).\n");
+            czyscStrumien();
+            wyborNosnika = 0;
+            continue;
+        }
+        czyscStrumien();
+
+        switch (wyborNosnika) {
+            case 1:
+                strcpy(nowy.nosnik, "Blu-ray"); // Przypisanie noœnika Blu-ray
+                break;
+            case 2:
+                strcpy(nowy.nosnik, "DVD");     // Przypisanie noœnika DVD
+                break;
+            case 3:
+                strcpy(nowy.nosnik, "stream");  // Przypisanie noœnika stream
+                break;
+            default:
+                printf("Niepoprawna opcja! Wybierz 1, 2 lub 3.\n");
+                wyborNosnika = 0;
+                break;
+        }
+    } while (wyborNosnika < 1 || wyborNosnika > 3);
+
+    // 3. Wybór gatunku z podmenu (1-20)
+    int wyborGatunku = 0;
+    do {
+        printf("\nWybierz gatunek filmu:\n");
+        for (int i = 0; i < LICZBA_GATUNKOW; i++) {
+            printf("%2d. %s\n", i + 1, GATUNKI[i]);
+        }
+        printf("Twój wybór (1-%d): ", LICZBA_GATUNKOW);
+
+        if (scanf("%d", &wyborGatunku) != 1) {
+            printf("B³¹d odczytu! Wpisz numer gatunku (1-%d).\n", LICZBA_GATUNKOW);
+            czyscStrumien();
+            wyborGatunku = 0;
+            continue;
+        }
+        czyscStrumien();
+
+        if (wyborGatunku < 1 || wyborGatunku > LICZBA_GATUNKOW) {
+            printf("Niepoprawny numer gatunku! Wybierz liczbê od 1 do %d.\n", LICZBA_GATUNKOW);
+        } else {
+            strcpy(nowy.gatunek, GATUNKI[wyborGatunku - 1]); // Skopiowanie wybranego gatunku
+            break;
+        }
+    } while (1);
+
+    // 4. Wprowadzenie i walidacja roku wydania (1950-2026)
+    do {
+        printf("\nPodaj rok wydania (1950-2026): ");
+        if (scanf("%d", &nowy.rok) != 1) {
+            printf("B³¹d odczytu! Wpisz poprawny rok.\n");
+            czyscStrumien();
+            nowy.rok = 0;
+            continue;
+        }
+        czyscStrumien();
+
+        if (nowy.rok < 1950 || nowy.rok > 2026) {
+            printf("Rok musi mieœciæ siê w przedziale od 1950 do 2026!\n");
+        } else {
+            break;
+        }
+    } while (1);
+
+    // 5. Wprowadzenie i walidacja oceny (1-10)
+    do {
+        printf("\nPodaj ocenê (1-10): ");
+        if (scanf("%d", &nowy.ocena) != 1) {
+            printf("B³¹d odczytu! Wpisz liczbê ca³kowit¹.\n");
+            czyscStrumien();
+            nowy.ocena = 0;
+            continue;
+        }
+        czyscStrumien();
+
+        if (nowy.ocena < 1 || nowy.ocena > 10) {
+            printf("Ocena musi byæ w przedziale od 1 do 10!\n");
+        } else {
+            break;
+        }
+    } while (1);
+
+    // Zapisanie nowego filmu w tablicy i zwiêkszenie licznika filmów
+    filmy[*liczbaFilmow] = nowy;
+    (*liczbaFilmow)++;
+    printf("\nFilm zosta³ pomyœlnie dodany!\n");
+}
+
+// Usuwa film o podanym numerze ID (1..liczbaFilmow)
+void usunFilm(Film filmy[], int *liczbaFilmow) {
+    if (*liczbaFilmow == 0) {
+        printf("\nBrak filmów do usuniêcia.\n");
+        return;
+    }
+
+    wyswietlFilmy(filmy, *liczbaFilmow); // Wyœwietlenie listy z numerami ID
+    int id;
+    printf("Podaj numer (ID) filmu do usuniêcia: ");
+    if (scanf("%d", &id) != 1) {
+        printf("B³¹d odczytu!\n");
+        czyscStrumien();
+        return;
+    }
+    czyscStrumien();
+
+    if (id < 1 || id > *liczbaFilmow) {
+        printf("Nieprawid³owe ID.\n");
+        return;
+    }
+
+    // Przesuniêcie elementów w lewo, aby zamkn¹æ lukê po usuniêtym filmie
+    for (int i = id - 1; i < *liczbaFilmow - 1; i++) {
+        filmy[i] = filmy[i + 1];
+    }
+
+    (*liczbaFilmow)--; // Zmniejszenie liczby filmów o 1
+    printf("Film zosta³ usuniêty.\n");
+}
+
+// Wyszukuje filmy zawieraj¹ce podany ci¹g znaków w tytule
+void wyszukajPoTytule(Film filmy[], int liczbaFilmow) {
+    if (liczbaFilmow == 0) {
+        printf("\nBaza jest pusta.\n");
+        return;
+    }
+
+    char szukany[DL_TEKSTU];
+    printf("Podaj tytu³ (lub jego fragment) do wyszukania: ");
+    fgets(szukany, DL_TEKSTU, stdin);
+    szukany[strcspn(szukany, "\n")] = 0;
+
+    int znaleziono = 0;
+    printf("\n--- WYNIKI WYSZUKIWANIA ---\n");
+    for (int i = 0; i < liczbaFilmow; i++) {
+        if (strstr(filmy[i].tytul, szukany) != NULL) {
+            printf("[%d] %s (%d) | Noœnik: %s | Gatunek: %s | Ocena: %d/10\n",
+                   i + 1, filmy[i].tytul, filmy[i].rok, filmy[i].nosnik, filmy[i].gatunek, filmy[i].ocena);
+            znaleziono++;
+        }
+    }
+
+    if (znaleziono == 0) {
+        printf("Nie znaleziono filmów pasuj¹cych do frazy \"%s\".\n", szukany);
+    }
+}
+
+// Filtruje filmy wed³ug wybranego w podmenu noœnika
+void filtrujPoNosniku(Film filmy[], int liczbaFilmow) {
+    if (liczbaFilmow == 0) {
+        printf("\nBaza jest pusta.\n");
+        return;
+    }
+
+    int wyborNosnika = 0;
+    char szukanyNosnik[DL_TEKSTU];
+
+    do {
+        printf("\nWybierz noœnik do filtrowania:\n");
+        printf("1. Blu-ray\n");
+        printf("2. DVD\n");
+        printf("3. stream\n");
+        printf("Twój wybór: ");
+
+        if (scanf("%d", &wyborNosnika) != 1) {
+            printf("B³¹d odczytu! Wpisz numer opcji (1-3).\n");
+            czyscStrumien();
+            wyborNosnika = 0;
+            continue;
+        }
+        czyscStrumien();
+
+        switch (wyborNosnika) {
+            case 1:
+                strcpy(szukanyNosnik, "Blu-ray");
+                break;
+            case 2:
+                strcpy(szukanyNosnik, "DVD");
+                break;
+            case 3:
+                strcpy(szukanyNosnik, "stream");
+                break;
+            default:
+                printf("Niepoprawna opcja! Wybierz 1, 2 lub 3.\n");
+                wyborNosnika = 0;
+                break;
+        }
+    } while (wyborNosnika < 1 || wyborNosnika > 3);
+
+    int znaleziono = 0;
+    printf("\n--- FILTRY DLA NOŒNIKA: %s ---\n", szukanyNosnik);
+    for (int i = 0; i < liczbaFilmow; i++) {
+        if (strcmp(filmy[i].nosnik, szukanyNosnik) == 0) {
+            printf("[%d] %s (%d) | Gatunek: %s | Ocena: %d/10\n",
+                   i + 1, filmy[i].tytul, filmy[i].rok, filmy[i].gatunek, filmy[i].ocena);
+            znaleziono++;
+        }
+    }
+
+    if (znaleziono == 0) {
+        printf("Brak filmów na noœniku \"%s\".\n", szukanyNosnik);
+    }
+}
+
+// Filtruje filmy wed³ug wybranego w podmenu gatunku
+void filtrujPoGatunku(Film filmy[], int liczbaFilmow) {
+    if (liczbaFilmow == 0) {
+        printf("\nBaza jest pusta.\n");
+        return;
+    }
+
+    int wyborGatunku = 0;
+    do {
+        printf("\nWybierz gatunek do filtrowania:\n");
+        for (int i = 0; i < LICZBA_GATUNKOW; i++) {
+            printf("%2d. %s\n", i + 1, GATUNKI[i]);
+        }
+        printf("Twój wybór (1-%d): ", LICZBA_GATUNKOW);
+
+        if (scanf("%d", &wyborGatunku) != 1) {
+            printf("B³¹d odczytu! Wpisz numer gatunku (1-%d).\n", LICZBA_GATUNKOW);
+            czyscStrumien();
+            wyborGatunku = 0;
+            continue;
+        }
+        czyscStrumien();
+
+        if (wyborGatunku < 1 || wyborGatunku > LICZBA_GATUNKOW) {
+            printf("Niepoprawny numer gatunku! Wybierz liczbê od 1 do %d.\n", LICZBA_GATUNKOW);
+        } else {
+            break;
+        }
+    } while (1);
+
+    const char *szukanyGatunek = GATUNKI[wyborGatunku - 1];
+    int znaleziono = 0;
+
+    printf("\n--- FILTRY DLA GATUNKU: %s ---\n", szukanyGatunek);
+    for (int i = 0; i < liczbaFilmow; i++) {
+        if (strcmp(filmy[i].gatunek, szukanyGatunek) == 0) {
+            printf("[%d] %s (%d) | Noœnik: %s | Ocena: %d/10\n",
+                   i + 1, filmy[i].tytul, filmy[i].rok, filmy[i].nosnik, filmy[i].ocena);
+            znaleziono++;
+        }
+    }
+
+    if (znaleziono == 0) {
+        printf("Brak filmów w gatunku \"%s\".\n", szukanyGatunek);
+    }
+}
+
+// Wczytuje zapisane filmy z pliku tekstowego
+void wczytajZPliku(Film filmy[], int *liczbaFilmow) {
+    FILE *plik = fopen(NAZWA_PLIKU, "r"); // Otwarcie pliku tylko do odczytu
+    if (plik == NULL) {
+        *liczbaFilmow = 0; // Plik mo¿e jeszcze nie istnieæ przy pierwszym uruchomieniu
+        return;
+    }
+
+    int i = 0;
+    // Odczyt linii w formacie: tytul;nosnik;gatunek;rok;ocena
+    while (fscanf(plik, "%49[^;];%49[^;];%49[^;];%d;%d\n",
+                  filmy[i].tytul, filmy[i].nosnik, filmy[i].gatunek, &filmy[i].rok, &filmy[i].ocena) == 5) {
+        i++;
+        if (i >= MAX_FILMOW) break; // Ochrona przed przepe³nieniem tablicy
+    }
+
+    *liczbaFilmow = i; // Zapisanie liczby wczytanych filmów w zmiennej w main
+    fclose(plik);      // Zamkniêcie pliku
+}
+
+// Zapisuje ca³¹ bazê filmów do pliku tekstowego
+void zapiszDoPliku(Film filmy[], int liczbaFilmow) {
+    FILE *plik = fopen(NAZWA_PLIKU, "w"); // Otwarcie pliku do zapisu (nadpisuje zawartoœæ)
+    if (plik == NULL) {
+        printf("B³¹d: Nie mo¿na otworzyæ pliku do zapisu!\n");
+        return;
+    }
+
+    for (int i = 0; i < liczbaFilmow; i++) {
+        fprintf(plik, "%s;%s;%s;%d;%d\n",
+                filmy[i].tytul, filmy[i].nosnik, filmy[i].gatunek, filmy[i].rok, filmy[i].ocena);
+    }
+
+    fclose(plik); // Zamkniêcie pliku
+}
